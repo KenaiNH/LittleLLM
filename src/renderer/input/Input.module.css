@@ -51,6 +51,19 @@
   opacity: 0.5;
   cursor: default;
 }
+.capture {
+  right: 120px;
+}
+@media (max-width: 240px) {
+  .inner:not(:has(.mic)) .attach {
+    right: 8px;
+    width: 30px;
+    height: 30px;
+  }
+  .inner:not(:has(.mic)) .capture {
+    right: 42px;
+  }
+}
 .file {
   display: none;
 }

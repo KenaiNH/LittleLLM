@@ -32,6 +32,10 @@ Not visually specified in retrieved TextChat: editable input, attachment thumbna
 
 Scope update, October 8, 2026: the user explicitly deferred region screenshots and the selector to low-priority future features. No selector approval is pending. Current image input consists of file and clipboard attachments; the screenshot-specific acceptance criterion and shortcut are excluded from the current release. Real vision-model quality verification remains unperformed and must not be claimed, but it no longer blocks the ordered voice phases under this scope change.
 
+### Screen context follow-up to phase 13
+
+On December 8, 2026, the user reopened screen capture with two chat flows. Restore §9.1's region selector, attachment preview and configurable shortcut. Also recognize direct screen requests in the composer and capture a single image for that message. Both paths target the display under the pointer, validate vision capability and attachment limits, and reuse the configured image pipeline and provider. Automatic screen images may be reused by Regenerate and are excluded from subsequent history and disk persistence. Verify real capture against a synthetic Windows desktop and validate the outgoing image with a loopback model endpoint. Record visual understanding separately if a real vision model is available.
+
 ## Ordered build and verification
 
 Follow main §14 in order. Before phase 1, define every stored enum/label and complete Zod config tree, incorporating C1–C27 and omitted controls. Maintain explicit control-to-config coverage, session-only debug settings, errors and all IPC channel names.

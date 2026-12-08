@@ -75,7 +75,7 @@ export function InputApp() {
   const submit = async () => {
     if (!text.trim() && !attachments.length) return;
     const result = await window.companion.submitInput(text);
-    setError(result.ok ? null : result.error.userMessage);
+    setError(result.ok || result.error.code === 'ABORTED' ? null : result.error.userMessage);
   };
   return (
     <div
@@ -152,6 +152,28 @@ export function InputApp() {
               aria-hidden="true"
             >
               <path d="m9 17 8-8a3 3 0 0 0-4-4L5 13a5 5 0 0 0 7 7l8-8M8 16l8-8" />
+            </svg>
+          </button>
+          <button
+            className={`${styles.attach} ${styles.capture}`}
+            aria-label="Capture screen region"
+            title={capability?.reason || 'Capture screen region, or ask “What’s on my screen?”'}
+            disabled={
+              !capability?.allowed || attachments.length >= (config?.llm.maxAttachments ?? 4)
+            }
+            onClick={() => void attached(window.companion.attachScreenRegion())}
+          >
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              aria-hidden="true"
+            >
+              <rect x="3" y="4" width="18" height="13" rx="2" />
+              <path d="M8 21h8m-4-4v4" />
             </svg>
           </button>
           <input

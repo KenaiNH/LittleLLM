@@ -26,6 +26,13 @@ To send your first message, select a model that your provider actually offers, c
 
 No AI model is bundled. Initial model downloads require internet access; local replies can run offline afterward. Hosted replies and uploaded attachments go to your selected provider and may incur its usage charges. Voice output is Off by default; dictation is unavailable in this release.
 
+### Show the model your screen
+
+- Click **Capture screen region** in the chat input or press **Ctrl + Shift + S**. Drag a region or choose **Attach full display**, then review the thumbnail before sending. You can also attach an existing screenshot file or paste one from the clipboard.
+- Send a direct request such as **“What’s on my screen?”** or **“Look at my screen and tell me what app is open.”** LittleLLM captures the display under your pointer and sends one snapshot with your message.
+
+Screen capture requires **Enable image attachments** in Model settings and a vision-capable model. The snapshot goes to your configured model endpoint. Automatic snapshots stay out of later conversation history and local conversation files. **Regenerate** can reuse the snapshot from that turn. Screenshots you attach manually follow your conversation history settings.
+
 ## Using a local model in Docker
 
 If you already use Docker Desktop with Linux containers, start a local Ollama server and download a small example model:
@@ -82,7 +89,7 @@ Uninstalling the app is separate from clearing its per-user data. To clear setti
 
 ## Scope and validation
 
-See [release readiness](docs/release-readiness.md), [feature status](docs/feature-status.md), [progress](docs/progress.md), [implementation plan](docs/implementation-plan.md), and [discrepancies and test skips](docs/DISCREPANCIES.md). Dictation, mouth/lip sync, region screenshot selection, auto-update and automatic desktop pinning are future work.
+See [release readiness](docs/release-readiness.md), [feature status](docs/feature-status.md), [progress](docs/progress.md), [implementation plan](docs/implementation-plan.md), and [discrepancies and test skips](docs/DISCREPANCIES.md). Dictation, mouth/lip sync, auto-update and automatic desktop pinning are future work.
 
 Voice output remains implemented; further voice-specific testing was explicitly skipped. A protocol fixture validates request behavior, not hosted-provider quality. Do not interpret a skipped test as a pass.
 

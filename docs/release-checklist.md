@@ -1,8 +1,10 @@
 # Current release acceptance
 
-The current scope excludes dictation, region selection, mouth/lip animation, auto-update and automatic desktop pinning. Further voice tests and performance optimization are deferred by the user. These exclusions do not count as test passes.
+The current scope excludes dictation, mouth/lip animation, auto-update and automatic desktop pinning. Further voice tests and performance optimization are deferred by the user. These exclusions do not count as test passes.
 
 ## Checked on this Windows x64 machine
+
+- Screen context follow-up in the source build. The Windows smoke test verifies real region and full-display pixels through the attachment and automatic chat paths, cancellation, capability gating and history isolation. A local Ollama vision model correctly described two synthetic captures. Physical mixed-DPI/HDR capture and the updated installer remain unverified. [SmolVLM test model](https://huggingface.co/ggml-org/SmolVLM-256M-Instruct-GGUF)
 
 - Sprite placement follow-up: 134 non-voice units, build/type checking and lint passed. Final full Electron regression passed 23/24; the previously recorded bubble manual-scroll suspension intermittency recurred and both bubble checks passed in the isolated rerun. Placement/import/scale/state/anchor/snapping/restart checks passed, including all nine anchors and saved free/custom anchors. Initial position persistence was fixed; native shortcut testing now waits for the backdrop activation before invoking its focus shortcut. This does not certify mixed-DPI physical monitor behavior or remove the recorded scrolling intermittency.
 

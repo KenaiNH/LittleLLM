@@ -90,9 +90,9 @@ export class AttachmentStore {
   remove(id: string) {
     this.items = this.items.filter((item) => item.view.id !== id);
   }
-  add(inputs: { bytes: Buffer; name: string }[], epoch = this.epoch) {
+  add(inputs: { bytes: Buffer; name: string }[], signal?: AbortSignal, epoch = this.epoch) {
     const task = this.queue.then(async () => {
-      if (epoch !== this.epoch)
+      if (signal?.aborted || epoch !== this.epoch)
         throw new ProviderError({ code: 'ABORTED', userMessage: 'Cancelled', retryable: false });
       const cfg = this.getConfig().llm;
       if (this.items.length + inputs.length > cfg.maxAttachments)
@@ -102,7 +102,7 @@ export class AttachmentStore {
       const items = [];
       for (const input of inputs)
         items.push(await normalizeAttachment(input.bytes, cfg, input.name));
-      if (epoch !== this.epoch)
+      if (signal?.aborted || epoch !== this.epoch)
         throw new ProviderError({ code: 'ABORTED', userMessage: 'Cancelled', retryable: false });
       if (this.items.length + items.length > this.getConfig().llm.maxAttachments)
         throw new SpriteImportError('Remove attachments above the configured limit.');
@@ -120,6 +120,6 @@ export class AttachmentStore {
         throw new SpriteImportError('Attach regular image files without symbolic links.');
       inputs.push({ bytes: await boundedFile(path, ATTACHMENT_LIMIT), name: basename(path) });
     }
-    return this.add(inputs, epoch);
+    return this.add(inputs, undefined, epoch);
   }
 }

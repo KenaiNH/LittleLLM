@@ -1,7 +1,17 @@
-import { app, BrowserWindow, ipcMain, screen, dialog, clipboard, shell } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  ipcMain,
+  screen,
+  dialog,
+  clipboard,
+  shell,
+  type Display,
+} from 'electron';
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { SpeechService } from '../tts/speechService';
 import type { SttSession } from '../stt/sttSession';
 import { VOICE_INPUT_ENABLED } from '../../shared/featureScope';
@@ -33,6 +43,7 @@ type PendingTurn = {
   text: string;
   regenerate: boolean;
   images: ChatImage[];
+  screenImage?: ChatImage;
   views: Attachment[];
   userText: string;
 };
@@ -55,7 +66,11 @@ import { getSettingsWindow } from './settingsWindow';
 import type { ConversationStore } from '../services/conversationStore';
 import { booleanSchema } from '../ipc/schemas';
 import { ChatService } from '../llm/chatService';
-import { AttachmentStore } from '../services/attachments';
+import { AttachmentStore, normalizeAttachment } from '../services/attachments';
+import { captureDisplay, displayUnderCursor, screenCaptureCancelled } from '../services/screenshot';
+import { requestsScreenSnapshot } from '../services/screenRequest';
+import { selectScreenRegion } from './screenSelector';
+import type { ScreenRegion } from '../../shared/screenshot';
 import {
   attachmentFileSchema,
   attachmentRemoveSchema,
@@ -96,6 +111,7 @@ export class InputWindow {
   private pendingTurn: PendingTurn | null = null;
   private preserveSentence = false;
   private attachments: AttachmentStore;
+  private screenCapture: AbortController | null = null;
   private chat: ChatService;
   private queued: ReturnType<typeof setTimeout> | null = null;
   private win: BrowserWindow | null = null;
@@ -168,6 +184,7 @@ export class InputWindow {
         Boolean(
           this.state.inputOpen ||
           this.win?.isFocused() ||
+          this.screenCapture ||
           this.state.reply?.streaming ||
           this.voice?.hasSpeech ||
           this.pendingTurn,
@@ -237,8 +254,11 @@ export class InputWindow {
           cfg.llm.provider !== connection.provider ||
           cfg.llm.baseUrl !== connection.baseUrl ||
           cfg.llm.model !== connection.model
-        )
+        ) {
+          this.cancelScreenCapture();
           this.chat.abort();
+        }
+        if (cfg.llm.enableImages !== connection.enableImages) this.cancelScreenCapture();
         connection = cfg.llm;
       }
     });
@@ -251,7 +271,10 @@ export class InputWindow {
       channel: string,
       request: S,
       response: R,
-      action: (payload: z.output<S>) => z.input<R> | Promise<z.input<R>>,
+      action: (
+        payload: z.output<S>,
+        sender: Electron.WebContents,
+      ) => z.input<R> | Promise<z.input<R>>,
       senderCheck?: (sender: Electron.WebContents) => boolean,
     ) =>
       ipcMain.handle(channel, async (event, payload: unknown) => {
@@ -260,7 +283,7 @@ export class InputWindow {
             throw new Error('Untrusted chat sender');
           return resultSchema(response).parse({
             ok: true,
-            value: await action(request.parse(payload)),
+            value: await action(request.parse(payload), event.sender),
           });
         } catch (error) {
           return {
@@ -414,40 +437,13 @@ export class InputWindow {
       const parsed = ttsFeedbackSchema.safeParse(payload);
       if (parsed.success) this.voice?.feedback(parsed.data);
     });
-    const capability = () => {
-      const cfg = config.get(),
-        provider = cfg.llm.provider;
-      return imageCapability(
-        cfg,
-        createLLMProvider(cfg, async () =>
-          provider === 'openai-compatible' || provider === 'anthropic'
-            ? secrets?.get(`llm.${provider}`)
-            : undefined,
-        ),
-      );
-    };
-    const requireImages = async () => {
-      const result = await capability();
-      if (!result.allowed)
-        throw new ProviderError({
-          code: 'INVALID_RESPONSE',
-          userMessage: result.reason,
-          retryable: false,
-        });
-    };
-    const publishAttachments = () => {
-      this.state = { ...this.state, attachments: this.attachments.views };
-      this.position();
-      this.broadcast();
-      return this.state.attachments;
-    };
-    handle(CHANNELS.attachCapability, emptySchema, capabilitySchema, capability);
+    handle(CHANNELS.attachCapability, emptySchema, capabilitySchema, () => this.imageCapability());
     handle(CHANNELS.attachRemove, attachmentRemoveSchema, attachmentsSchema, (p) => {
       this.attachments.remove(p.id);
-      return publishAttachments();
+      return this.publishAttachments();
     });
     this.clipboardImport = async () => {
-      await requireImages();
+      await this.requireImages();
       const items = await clipboard.read();
       const item = items.find((value) =>
         value.types.some((type) => /^image\/(png|jpeg|webp|gif)$/.test(type)),
@@ -464,7 +460,7 @@ export class InputWindow {
       await this.attachments.add([
         { bytes: Buffer.from(await image.arrayBuffer()), name: 'Clipboard image' },
       ]);
-      return publishAttachments();
+      return this.publishAttachments();
     };
     handle(
       CHANNELS.attachClipboard,
@@ -473,7 +469,7 @@ export class InputWindow {
       () => this.clipboardImport?.() ?? [],
     );
     handle(CHANNELS.attachFile, attachmentFileSchema, attachmentsSchema, async (p) => {
-      await requireImages();
+      await this.requireImages();
       let paths = p.paths;
       if (!paths) {
         const result = await dialog.showOpenDialog(this.win ?? this.pet, {
@@ -485,8 +481,15 @@ export class InputWindow {
         paths = result.filePaths;
       }
       await this.attachments.files(paths);
-      return publishAttachments();
+      return this.publishAttachments();
     });
+    handle(
+      CHANNELS.attachRegion,
+      emptySchema,
+      attachmentsSchema,
+      async () => (await this.attachScreenRegion()) ?? this.attachments.views,
+      (sender) => sender === this.win?.webContents && this.state.inputOpen,
+    );
     handle(CHANNELS.stateGet, emptySchema, companionStateSchema, () => this.lifecycle.snapshot);
     handle(CHANNELS.stateOverride, overrideStateSchema, z.null(), (p) => {
       if (!import.meta.env.DEV && !this.config.get().advanced.developerMode)
@@ -503,13 +506,15 @@ export class InputWindow {
       this.close();
       return null;
     });
-    handle(CHANNELS.inputSubmit, submitSchema, z.null(), async (p) => {
-      await this.begin(p.text);
+    handle(CHANNELS.inputSubmit, submitSchema, z.null(), async (p, sender) => {
+      const capture = sender === this.win?.webContents && this.state.inputOpen;
+      await this.begin(p.text, false, capture);
       return null;
     });
     handle(CHANNELS.llmChat, submitSchema, requestIdSchema, (p) => this.begin(p.text));
     handle(CHANNELS.llmAbort, abortChatSchema, z.null(), (p) => {
       if (p.requestId && p.requestId !== this.state.reply?.requestId) return null;
+      this.cancelScreenCapture();
       this.pendingTurn = null;
       this.microphone?.abort();
       this.voice?.abort();
@@ -521,6 +526,7 @@ export class InputWindow {
     });
     handle(CHANNELS.llmRegenerate, emptySchema, requestIdSchema, () => this.begin('', true));
     handle(CHANNELS.llmClear, emptySchema, z.null(), () => {
+      this.cancelScreenCapture();
       this.pendingTurn = null;
       this.voice?.abort();
       this.chat.clear();
@@ -568,6 +574,7 @@ export class InputWindow {
     pet.on('hide', () => this.close());
     app.on('before-quit', this.beforeQuit);
     pet.once('closed', () => {
+      this.cancelScreenCapture();
       configureOutputPermissions(() => false);
       configureMicrophonePermissions(() => false);
       this.microphone?.abort();
@@ -585,6 +592,7 @@ export class InputWindow {
     });
   }
   private beforeQuit = () => {
+    this.cancelScreenCapture();
     this.microphone?.abort();
     this.pendingTurn = null;
     this.voice?.abort();
@@ -597,12 +605,18 @@ export class InputWindow {
     return this.chat.hasConversation;
   }
   get busy() {
-    return Boolean(this.state.reply?.streaming || this.voice?.hasSpeech || this.pendingTurn);
+    return Boolean(
+      this.screenCapture ||
+      this.state.reply?.streaming ||
+      this.voice?.hasSpeech ||
+      this.pendingTurn,
+    );
   }
   forceState(state: import('../../shared/enums').SpriteState | 'auto') {
     this.lifecycle.force(state);
   }
   cancelAll() {
+    this.cancelScreenCapture();
     this.pendingTurn = null;
     this.microphone?.abort();
     this.voice?.abort();
@@ -610,6 +624,107 @@ export class InputWindow {
     this.state = { ...this.state, queuedMessage: false };
     this.lifecycle.cancel(undefined, Boolean(this.state.reply));
     this.broadcast();
+  }
+  cancelScreenCapture() {
+    this.screenCapture?.abort();
+    return Boolean(this.screenCapture);
+  }
+  private imageCapability() {
+    const cfg = this.config.get();
+    const provider = cfg.llm.provider;
+    return imageCapability(
+      cfg,
+      createLLMProvider(cfg, async () =>
+        provider === 'openai-compatible' || provider === 'anthropic'
+          ? this.secrets?.get(`llm.${provider}`)
+          : undefined,
+      ),
+    );
+  }
+  private async requireImages() {
+    const result = await this.imageCapability();
+    if (!result.allowed)
+      throw new ProviderError({
+        code: 'INVALID_RESPONSE',
+        userMessage: result.reason,
+        retryable: false,
+      });
+  }
+  private publishAttachments() {
+    this.state = { ...this.state, attachments: this.attachments.views };
+    this.position();
+    this.broadcast();
+    return this.state.attachments;
+  }
+  private requireScreenshotSlot() {
+    if (this.attachments.views.length >= this.config.get().llm.maxAttachments)
+      throw new ProviderError({
+        code: 'FILE_INVALID',
+        userMessage: 'Remove an attachment to make room for the screenshot.',
+        retryable: false,
+      });
+  }
+  private async withScreenCapture<T>(
+    action: (display: Display, signal: AbortSignal) => Promise<T>,
+  ) {
+    if (this.screenCapture || this.quitting) throw screenCaptureCancelled();
+    const display = displayUnderCursor();
+    const controller = new AbortController();
+    this.screenCapture = controller;
+    this.activityChanged?.();
+    try {
+      this.requireScreenshotSlot();
+      await this.requireImages();
+      controller.signal.throwIfAborted();
+      return await action(display, controller.signal);
+    } catch (error) {
+      if (controller.signal.aborted) throw screenCaptureCancelled();
+      throw error;
+    } finally {
+      this.screenCapture = null;
+      this.activityChanged?.();
+    }
+  }
+  private async takeScreenshot(
+    display: Display,
+    region: ScreenRegion | undefined,
+    signal: AbortSignal,
+  ) {
+    const input = this.win;
+    const visible = input?.isVisible();
+    const focused = input?.isFocused();
+    if (visible) input?.hide();
+    try {
+      // Let the Windows compositor remove the selector and input before taking the image.
+      if (region || visible) await delay(100, undefined, { signal });
+      return await captureDisplay(display, region, signal);
+    } finally {
+      if (visible && this.state.inputOpen && !this.quitting && input && !input.isDestroyed()) {
+        if (focused) input.show();
+        else input.showInactive();
+      }
+    }
+  }
+  private async attachScreenRegion() {
+    return this.withScreenCapture(async (display, signal) => {
+      const region = await selectScreenRegion(display, signal);
+      if (!region) return null;
+      const bytes = await this.takeScreenshot(display, region, signal);
+      signal.throwIfAborted();
+      await this.attachments.add([{ bytes, name: 'Screenshot' }], signal);
+      const attachments = this.publishAttachments();
+      await this.open();
+      return attachments;
+    });
+  }
+  async captureRegionShortcut() {
+    try {
+      return Boolean(await this.attachScreenRegion());
+    } catch (error) {
+      const normalized = error instanceof ProviderError ? error.normalized : normalizeError(error);
+      if (normalized.code !== 'ABORTED') this.notify(normalized.userMessage);
+      return false;
+    }
   }
   async sendClipboard() {
     const items = await clipboard.read();
@@ -631,6 +746,7 @@ export class InputWindow {
     return currentPersonaContext(this.lifecycle.snapshot.state);
   }
   clearConversation() {
+    this.cancelScreenCapture();
     this.pendingTurn = null;
     this.voice?.abort();
     this.chat.clear();
@@ -826,7 +942,7 @@ export class InputWindow {
       this.broadcast();
     });
   }
-  private async begin(text: string, regenerate = false) {
+  private async begin(text: string, regenerate = false, allowScreenCapture = false) {
     this.microphone?.abort();
     if (!regenerate && !text.trim() && !this.attachments.views.length)
       throw new ProviderError({
@@ -834,8 +950,24 @@ export class InputWindow {
         userMessage: 'Type a message or attach an image before sending.',
         retryable: false,
       });
-    const previous = this.state.reply,
-      views = regenerate ? (previous?.attachments ?? []) : this.attachments.views;
+    const wantsScreenshot = allowScreenCapture && requestsScreenSnapshot(text);
+    if (!wantsScreenshot) this.cancelScreenCapture();
+    const screenshot = wantsScreenshot
+      ? await this.withScreenCapture(async (display, signal) => {
+          const bytes = await this.takeScreenshot(display, undefined, signal);
+          const attachment = await normalizeAttachment(
+            bytes,
+            this.config.get().llm,
+            'Screen snapshot',
+          );
+          signal.throwIfAborted();
+          this.requireScreenshotSlot();
+          return attachment;
+        })
+      : undefined;
+    const previous = this.state.reply;
+    const views = regenerate ? (previous?.attachments ?? []) : this.attachments.views;
+    if (screenshot) views.push(screenshot.view);
     if (!regenerate && views.length > this.config.get().llm.maxAttachments)
       throw new ProviderError({
         code: 'FILE_INVALID',
@@ -847,6 +979,7 @@ export class InputWindow {
       text,
       regenerate,
       images: regenerate ? [] : this.attachments.images,
+      screenImage: screenshot?.image,
       views,
       userText: regenerate ? (previous?.userText ?? '') : text,
     };
@@ -872,7 +1005,14 @@ export class InputWindow {
     return this.startTurn(turn);
   }
   private async startTurn(turn: PendingTurn) {
-    const requestId = this.chat.start(turn.text, turn.regenerate, turn.images, turn.id);
+    const requestId = this.chat.start(
+      turn.text,
+      turn.regenerate,
+      turn.images,
+      turn.id,
+      false,
+      turn.screenImage,
+    );
     this.lifecycle.begin(requestId);
     this.state = {
       ...this.state,
@@ -1053,6 +1193,7 @@ export class InputWindow {
     );
   }
   close() {
+    this.cancelScreenCapture();
     const wasOpen = this.state.inputOpen;
     this.state = {
       ...this.state,

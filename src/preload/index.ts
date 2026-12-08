@@ -63,6 +63,7 @@ import {
   capabilitySchema,
 } from '../shared/attachments';
 import { companionStateSchema, overrideStateSchema } from '../shared/state';
+import { screenSelectionSchema, type ScreenRegion } from '../shared/screenshot';
 import {
   spriteImportRequestSchema,
   spriteResetRequestSchema,
@@ -154,6 +155,10 @@ const api: CompanionAPI = {
     resultSchema(capabilitySchema).parse(await ipcRenderer.invoke(CHANNELS.attachCapability, {})),
   attachClipboardImage: async () =>
     resultSchema(attachmentsSchema).parse(await ipcRenderer.invoke(CHANNELS.attachClipboard, {})),
+  attachScreenRegion: async () =>
+    resultSchema(attachmentsSchema).parse(
+      await ipcRenderer.invoke(CHANNELS.attachRegion, emptySchema.parse({})),
+    ),
   browseAttachments: async () =>
     resultSchema(attachmentsSchema).parse(
       await ipcRenderer.invoke(CHANNELS.attachFile, attachmentFileSchema.parse({})),
@@ -402,4 +407,9 @@ const api: CompanionAPI = {
       await ipcRenderer.invoke(CHANNELS.windowSettings, settingsRequestSchema.parse({ panel })),
     ),
 };
-contextBridge.exposeInMainWorld('companion', api);
+if (process.argv.includes('--littlellm-screen-selector')) {
+  contextBridge.exposeInMainWorld('screenSelector', {
+    finish: (region: ScreenRegion | null) =>
+      ipcRenderer.send(CHANNELS.screenSelection, screenSelectionSchema.parse(region)),
+  });
+} else contextBridge.exposeInMainWorld('companion', api);

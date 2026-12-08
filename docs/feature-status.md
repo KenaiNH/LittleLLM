@@ -12,6 +12,7 @@ Current scope follows the user decisions recorded in DISCREPANCIES.md. Progress 
 - Production OpenAI-compatible, Anthropic and native Ollama adapters, streaming, cancellation/retry/errors, model discovery and connection testing.
 - Context budgeting, regeneration, persistence policies and confirmed history clearing.
 - File, drop and clipboard image attachments with validation, normalization, capability checks and provider encodings.
+- Windows region and full-display screenshot attachments, plus one-time snapshots when a direct screen request is sent through chat.
 - Voice output: Windows synthesis, OpenAI-compatible, ElevenLabs and Custom HTTP adapters; playback, interruption, processing, mute/cache/settings. Further voice tests are **skipped**, and endpoint/device behavior is not newly certified.
 - Persona library, prompt assembly/variables/examples, import/export, switch policies, preferred voice consent and greeting scheduling. Live hosted character quality and greeting speech remain unverified.
 - All eight Settings panels within current scope, search, validation, immediate persistence, panel resets, encrypted main-owned keys and Figma light/dark styling.
@@ -28,7 +29,6 @@ The release checklist records installer build/launch results, performance measur
 
 - All dictation/voice input, STT providers, capture/preview/transcripts and activation modes. See voice-input-handoff.md.
 - Mouth animation and lip sync.
-- Screen-region selector and capture shortcut.
 - Auto-update and update feeds.
 - Automatic virtual-desktop pinning; manual Task View instructions are in manual-virtual-desktops.md.
 - Further voice/audio-specific acceptance, including Kokoro, is skipped for later cleanup.

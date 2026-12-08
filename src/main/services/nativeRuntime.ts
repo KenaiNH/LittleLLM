@@ -188,6 +188,9 @@ export class NativeRuntime {
     const actions: Partial<Record<keyof typeof cfg.hotkeys, () => unknown>> = {
       focus: () => this.focus(),
       visibility: () => this.toggleVisibility(),
+      region: async () => {
+        if (await this.input?.captureRegionShortcut()) this.toggleVisibility(true);
+      },
       clipboard: () => this.input?.sendClipboard(),
       clickThrough: () => {
         const advanced = this.config.get().advanced;
@@ -238,7 +241,9 @@ export class NativeRuntime {
     }
     if (!globalShortcut.isRegistered('Escape')) {
       try {
-        globalShortcut.register('Escape', () => this.input?.cancelAll());
+        globalShortcut.register('Escape', () => {
+          if (!this.input?.cancelScreenCapture()) this.input?.cancelAll();
+        });
       } catch {
         /* Focused input still handles Escape. */
       }

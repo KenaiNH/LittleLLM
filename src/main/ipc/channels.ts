@@ -59,6 +59,7 @@ export const CHANNELS = {
   attachClipboard: 'attach:clipboard',
   attachFile: 'attach:file',
   attachRegion: 'attach:region',
+  screenSelection: 'screen:selection',
   attachRemove: 'attach:remove',
   attachCapability: 'attach:capability',
   windowMove: 'window:move',

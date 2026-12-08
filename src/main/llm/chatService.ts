@@ -24,6 +24,7 @@ export class ChatService {
   private exchanges: Exchange[] = [];
   private lastPrompt: string | null = null;
   private lastImages: ChatImage[] = [];
+  private lastScreenImage: ChatImage | undefined;
   private lastCompleted = false;
   private lastCompletedIndex: number | null = null;
   constructor(
@@ -45,6 +46,7 @@ export class ChatService {
     images: ChatImage[] = [],
     id: string = randomUUID(),
     greeting = false,
+    screenImage?: ChatImage,
   ): string {
     this.abort();
     const cfg = this.getConfig();
@@ -52,17 +54,19 @@ export class ChatService {
       if (!this.lastPrompt) throw new Error('No prompt to regenerate');
       text = this.lastPrompt;
       images = this.lastImages;
+      screenImage = this.lastScreenImage;
       if (this.lastCompleted && this.lastCompletedIndex !== null)
         this.exchanges.splice(this.lastCompletedIndex, 1);
     } else if (!greeting) {
       this.lastPrompt = text;
       this.lastImages = images;
+      this.lastScreenImage = screenImage;
     }
     if (!greeting) this.lastCompleted = false;
     const active = { id, controller: new AbortController(), terminal: false, greeting };
     this.active = active;
     // Start after the invoke response so renderers can subscribe by request ID.
-    setImmediate(() => void this.run(active, text, cfg, images));
+    setImmediate(() => void this.run(active, text, cfg, images, screenImage));
     return active.id;
   }
   regenerate() {
@@ -92,6 +96,7 @@ export class ChatService {
     this.exchanges = [];
     this.lastPrompt = null;
     this.lastImages = [];
+    this.lastScreenImage = undefined;
     this.lastCompleted = false;
     this.lastCompletedIndex = null;
   }
@@ -104,12 +109,19 @@ export class ChatService {
     if (this.makeProvider) return this.makeProvider(cfg);
     return createLLMProvider(cfg, this.getKey);
   }
-  private async run(active: Active, text: string, cfg: Config, images: ChatImage[]) {
+  private async run(
+    active: Active,
+    text: string,
+    cfg: Config,
+    images: ChatImage[],
+    screenImage?: ChatImage,
+  ) {
     let reply = '';
     try {
       active.controller.signal.throwIfAborted();
       const provider = this.provider(cfg);
-      if (images.length > cfg.llm.maxAttachments) {
+      const currentImages = screenImage ? [...images, screenImage] : images;
+      if (currentImages.length > cfg.llm.maxAttachments) {
         throw new ProviderError({
           code: 'INVALID_RESPONSE',
           userMessage: 'Too many attachments for this message.',
@@ -123,7 +135,7 @@ export class ChatService {
           cfg.llm,
           system,
           personaExamples(cfg),
-          images,
+          currentImages,
         );
       if (messages.some((message) => message.images?.length)) {
         const capability = await imageCapability(cfg, provider);

@@ -1,0 +1,43 @@
+.selector {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: rgb(0 0 0 / 48%);
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+.selector:has(.region) {
+  background: transparent;
+}
+.region {
+  position: absolute;
+  border: 1px solid #d3e2ff;
+  box-shadow: 0 0 0 200vmax rgb(0 0 0 / 48%);
+  pointer-events: none;
+}
+.controls {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border: 1px solid #a1b5d8;
+  border-radius: 6px;
+  background: #182642;
+  color: white;
+  font:
+    14px system-ui,
+    sans-serif;
+}
+.controls button {
+  padding: 5px 8px;
+  border: 1px solid #a1b5d8;
+  border-radius: 4px;
+  background: #29446d;
+  color: white;
+  cursor: pointer;
+}

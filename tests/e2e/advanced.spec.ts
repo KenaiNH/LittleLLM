@@ -70,7 +70,7 @@ test('Advanced controls, secure diagnostics, session debug and native registrati
         region: globalShortcut.isRegistered('Control+Shift+S'),
         voice: globalShortcut.isRegistered('Control+Shift+V'),
       })),
-    ).toEqual({ focus: true, region: false, voice: false });
+    ).toEqual({ focus: true, region: true, voice: false });
     await settings.evaluate(() =>
       window.companion.setSecret('llm.openai-compatible', 'fixture-secret-9876'),
     );

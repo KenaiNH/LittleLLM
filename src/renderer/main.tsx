@@ -10,6 +10,7 @@ const InputApp = lazy(() => import('./input/App').then((module) => ({ default: m
 const SettingsApp = lazy(() =>
   import('./settings/App').then((module) => ({ default: module.SettingsApp })),
 );
+const ScreenSelector = lazy(() => import('./screen/ScreenSelector'));
 import { settingsPanelSchema } from '../shared/settings';
 const root = document.getElementById('root');
 if (!root) throw new Error('Missing renderer root');
@@ -23,6 +24,8 @@ createRoot(root).render(
           <SettingsApp initialPanel={panel.success ? panel.data : 'General'} />
         ) : view === 'input' ? (
           <InputApp />
+        ) : view === 'screen-selector' ? (
+          <ScreenSelector />
         ) : (
           <PetApp />
         )}

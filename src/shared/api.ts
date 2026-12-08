@@ -46,6 +46,7 @@ export interface CompanionAPI {
   speechFeedback(event: TTSFeedback): void;
   getAttachmentCapability(): Promise<Result<ImageCapability>>;
   attachClipboardImage(): Promise<Result<Attachment[]>>;
+  attachScreenRegion(): Promise<Result<Attachment[]>>;
   browseAttachments(): Promise<Result<Attachment[]>>;
   attachDroppedFiles(files: File[]): Promise<Result<Attachment[]>>;
   removeAttachment(id: string): Promise<Result<Attachment[]>>;
